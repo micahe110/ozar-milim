@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>אוֹצַר מִלִּים · מילון אישי</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700;900&amp;family=Heebo:wght@300;400;500;700&amp;display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#8C2E1B">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="sql-wasm.js"></script>
+<style>
+:root{
+  --paper:#F1EADA; --paper2:#EAE1CC; --ink:#2A2318; --ink2:#5C523E;
+  --muted:#8A7D62; --rubric:#8C2E1B; --rubric-soft:#B0553F;
+  --rule:#D6C9AA; --card:#F7F2E6; --hl:#EFE0BE;
+  --fs-word:34px; --fs-text:18px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:var(--paper); color:var(--ink);
+  font-family:'Frank Ruhl Libre',serif;
+  background-image:radial-gradient(ellipse at 50% -10%, #F8F3E7 0%, var(--paper) 55%);
+  min-height:100vh;
+}
+.wrap{max-width:880px;margin:0 auto;padding:0 20px 80px}
+
+/* ---------- header ---------- */
+header.masthead{text-align:center;padding:44px 0 10px}
+.masthead h1{
+  font-weight:900;font-size:52px;letter-spacing:.01em;line-height:1.1;color:var(--ink);
+}
+.masthead h1 .dot{color:var(--rubric)}
+.masthead .sub{
+  font-family:'Heebo',sans-serif;font-weight:300;font-size:14px;color:var(--muted);
+  margin-top:8px;letter-spacing:.06em;
+}
+.masthead .rulewrap{display:flex;align-items:center;gap:14px;margin:22px 0 0}
+.masthead .rulewrap::before,.masthead .rulewrap::after{
+  content:"";flex:1;border-top:1px solid var(--rule);box-shadow:0 3px 0 -2px var(--rule);
+}
+.masthead .rulewrap span{font-size:15px;color:var(--rubric);letter-spacing:.35em;margin-inline-start:.35em}
+
+/* ---------- toolbar ---------- */
+.toolbar{
+  background:linear-gradient(var(--paper) 82%,transparent);
+  padding:14px 0 18px;
+}
+.tb-inner{
+  background:var(--card);border:1px solid var(--rule);border-radius:10px;
+  padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;
+  box-shadow:0 6px 18px -12px rgba(60,45,20,.45);
+  font-family:'Heebo',sans-serif;font-size:13.5px;
+}
+.tb-inner .grow{flex:1 1 140px}
+button.btn{
+  font-family:'Heebo',sans-serif;font-size:13.5px;font-weight:500;cursor:pointer;
+  background:var(--ink);color:var(--paper);border:none;border-radius:6px;padding:7px 14px;
+  transition:background .15s;
+}
+button.btn:hover{background:#443a28}
+button.btn.rub{background:var(--rubric)} button.btn.rub:hover{background:#6f2313}
+button.btn.ghost{background:transparent;color:var(--ink2);border:1px solid var(--rule)}
+button.btn.ghost:hover{background:var(--paper2)}
+button.btn:disabled{opacity:.45;cursor:default}
+input[type=search]{
+  font-family:'Frank Ruhl Libre',serif;font-size:16px;color:var(--ink);
+  background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:6px 12px;width:100%;
+}
+input[type=search]:focus{outline:2px solid var(--rubric-soft);outline-offset:1px}
+.slider-group{display:flex;align-items:center;gap:7px;color:var(--ink2)}
+.slider-group .lbl{font-size:12px;white-space:nowrap}
+.slider-group .aleph{font-family:'Frank Ruhl Libre',serif;font-weight:700}
+.slider-group .aleph.small{font-size:12px}.slider-group .aleph.big{font-size:19px}
+input[type=range]{accent-color:var(--rubric);width:86px}
+.status{font-size:12px;color:var(--muted);width:100%;display:flex;gap:16px;flex-wrap:wrap}
+.status b{color:var(--ink2);font-weight:500}
+.status .warn{color:var(--rubric)}
+select{font-family:'Heebo',sans-serif;font-size:13px;background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:5px 8px;color:var(--ink)}
+
+
+/* ---------- word picking / def paragraphs ---------- */
+.def p{margin:0 0 .55em}
+.def p:last-child{margin-bottom:0}
+.entry.needs-pick{border-color:var(--rubric);box-shadow:0 0 0 1px var(--rubric) inset}
+.picknote{color:var(--rubric);font-family:'Heebo',sans-serif;font-size:13px;margin:10px 0 4px}
+.verse.picking{line-height:2.3}
+.pickw{font:inherit;font-family:'Frank Ruhl Libre',serif;background:var(--paper2);border:1px solid var(--line);border-radius:6px;padding:1px 5px;margin:2px 0;cursor:pointer;color:var(--ink)}
+.pickw:hover{background:#fff;border-color:var(--rubric);color:var(--rubric)}
+.pickw.cur{border-color:var(--rubric);color:var(--rubric)}
+.repick{background:none;border:none;cursor:pointer;color:var(--muted);font-size:15px;padding:2px 6px}
+.repick:hover{color:var(--rubric)}
+
+/* ---------- setup card ---------- */
+.setup{
+  background:var(--card);border:1px dashed var(--rubric-soft);border-radius:10px;
+  padding:26px 30px;margin:26px 0;font-family:'Heebo',sans-serif;font-size:15px;line-height:1.9;color:var(--ink2);
+}
+.setup h2{font-family:'Frank Ruhl Libre',serif;font-size:22px;color:var(--ink);margin-bottom:8px}
+.setup ol{margin:6px 22px 0 0}
+.setup code{background:var(--paper2);padding:1px 6px;border-radius:4px;font-size:13px}
+
+/* ---------- book sections ---------- */
+.book-head{
+  display:flex;align-items:center;gap:16px;margin:44px 0 8px;
+}
+.book-head::before,.book-head::after{content:"";flex:1;border-top:1px solid var(--rule)}
+.book-head h2{
+  font-size:24px;font-weight:700;color:var(--ink);white-space:nowrap;
+}
+.book-head .cnt{font-family:'Heebo',sans-serif;font-size:11px;color:var(--muted);align-self:center}
+
+/* ---------- entry ---------- */
+article.entry{
+  padding:26px 6px 22px;border-bottom:1px solid var(--rule);position:relative;
+}
+article.entry:last-child{border-bottom:none}
+.lemma-row{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;cursor:pointer}
+.lemma-row::before{content:'▾';color:var(--muted);font-size:14px;align-self:center}
+.entry.closed .lemma-row::before{content:'◂'}
+.entry.closed .ref,.entry.closed .verse,.entry.closed .def,.entry.closed .refs,.entry.closed .refs-note,.entry.closed .picknote{display:none}
+.entry.closed{padding-block:12px}
+.lemma{font-size:var(--fs-word);font-weight:700;color:var(--ink);line-height:1.25}
+.tag{
+  font-family:'Heebo',sans-serif;font-size:12px;font-weight:500;letter-spacing:.05em;
+  color:var(--rubric);border:1px solid var(--rubric-soft);border-radius:4px;padding:1px 8px;
+  white-space:nowrap;
+}
+.tag.morph{color:var(--muted);border-color:var(--rule);letter-spacing:.02em;direction:ltr}
+.entry .ref{
+  font-family:'Heebo',sans-serif;font-size:12.5px;color:var(--muted);margin:3px 0 12px;letter-spacing:.03em;
+}
+.entry .verse{
+  font-size:var(--fs-text);line-height:2;color:var(--ink2);
+  padding:2px 14px;border-right:2px solid var(--rule);margin-bottom:12px;
+}
+.entry .verse mark, .refline mark{
+  background:var(--hl);color:var(--rubric);font-weight:700;padding:0 2px;border-radius:3px;
+}
+.entry .def{font-size:var(--fs-text);line-height:1.95;color:var(--ink)}
+.entry .def::before{content:"◆ ";color:var(--rubric);font-size:.7em;vertical-align:.18em}
+.del{
+  position:absolute;top:24px;left:0;background:none;border:none;color:var(--rule);
+  font-size:17px;cursor:pointer;line-height:1;padding:4px;
+}
+.del:hover{color:var(--rubric)}
+
+/* ---------- unfold refs ---------- */
+details.refs{margin-top:14px;font-family:'Heebo',sans-serif}
+details.refs summary{
+  cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:8px;
+  font-size:13px;color:var(--rubric);font-weight:500;user-select:none;
+}
+details.refs summary::before{
+  content:"◀";font-size:9px;transition:transform .18s;color:var(--rubric-soft);
+}
+details.refs[open] summary::before{transform:rotate(-90deg)}
+details.refs summary:hover{text-decoration:underline}
+.refs-body{margin:12px 0 0;padding:4px 18px 4px 0;border-right:2px solid var(--rubric-soft)}
+.refline{
+  font-family:'Frank Ruhl Libre',serif;font-size:calc(var(--fs-text) - 1px);
+  line-height:1.95;margin-bottom:10px;color:var(--ink2);
+}
+.refline .rref{
+  font-family:'Heebo',sans-serif;font-size:11.5px;color:var(--rubric);font-weight:500;
+  margin-inline-end:8px;white-space:nowrap;
+}
+.refs-more{margin:4px 0 8px}
+.refs-note{font-size:12px;color:var(--muted);margin-bottom:8px}
+.spin{font-size:12px;color:var(--muted)}
+
+/* ---------- footer ---------- */
+footer{
+  margin-top:60px;padding-top:18px;border-top:1px solid var(--rule);
+  font-family:'Heebo',sans-serif;font-size:12.5px;color:var(--muted);
+  display:flex;gap:12px;flex-wrap:wrap;align-items:center;
+}
+.toast{
+  position:fixed;bottom:22px;right:50%;transform:translateX(50%);z-index:99;
+  background:var(--ink);color:var(--paper);font-family:'Heebo',sans-serif;font-size:14px;
+  padding:10px 22px;border-radius:8px;box-shadow:0 8px 24px -8px rgba(0,0,0,.4);
+  opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center;
+}
+.toast.show{opacity:1}
+.hidden{display:none!important}
+@media (max-width:600px){
+  .masthead h1{font-size:38px}
+  :root{--fs-word:28px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+dialog{border:1px solid var(--ink2);border-radius:10px;background:var(--paper);color:var(--ink);padding:18px;max-width:92vw;width:420px;font-family:inherit}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog h3{margin:0 0 10px;font-size:20px}
+dialog label{display:block;margin:10px 0;font-size:13px;color:var(--ink2)}
+dialog input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px;font-size:15px;border:1px solid var(--muted);border-radius:6px;background:#fff}
+dialog .hint{font-size:12px;color:var(--muted)}
+dialog .row{display:flex;gap:10px;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="masthead">
+  <h1>אוֹצַר מִלִּים<span class="dot">.</span></h1>
+  <div class="sub">מילון אישי מתוך הערות MyBible &nbsp;·&nbsp; BHS-DHNT &nbsp;·&nbsp; מקושר לפי מספרי סטרונג</div>
+  <div class="rulewrap"><span id="statTop">◆</span></div>
+</header>
+
+<div class="toolbar">
+  <div class="tb-inner">
+    <button class="btn rub" id="btnNotes">ייבוא הערות (SQLite)</button>
+    <button class="btn" id="btnModule">טעינת מודול תנ״ך</button>
+    <input type="file" id="fileNotes" class="hidden">
+    <input type="file" id="fileModule" class="hidden">
+    <div class="grow"><input type="search" id="search" placeholder="חיפוש מילה או הגדרה…" aria-label="חיפוש"></div>
+    <select id="sortSel" aria-label="מיון">
+      <option value="bible">מיון: סדר המקרא</option>
+      <option value="alpha">מיון: א־ב</option>
+      <option value="recent">מיון: אחרון שנוסף</option>
+    </select>
+    <div class="slider-group" title="גודל המילה הראשית">
+      <span class="aleph small">א</span>
+      <input type="range" id="fsWord" min="22" max="64" step="1" aria-label="גודל גופן המילה">
+      <span class="aleph big">א</span><span class="lbl">מילה</span>
+    </div>
+    <div class="slider-group" title="גודל הפסוקים וההגדרות">
+      <span class="aleph small">א</span>
+      <input type="range" id="fsText" min="13" max="32" step="1" aria-label="גודל גופן הפסוקים">
+      <span class="aleph big">א</span><span class="lbl">פסוקים</span>
+    </div>
+    <div class="status">
+      <span>מודול: <b id="stModule">לא נטען</b></span>
+      <span>ערכים: <b id="stCount">0</b></span>
+      <span id="stGh"></span>
+      <span id="stMsg"></span>
+    </div>
+  </div>
+</div>
+
+<div id="setupCard" class="setup hidden">
+  <h2>איך מתחילים</h2>
+  <ol>
+    <li>המודול והמילון נטענים אוטומטית מהאתר. אם המודול לא נטען, לחצו <b>«טעינת מודול תנ״ך»</b> ובחרו את הקובץ <code>BHS-DHNT.SQLite3</code>.</li>
+    <li>לעדכון: ב־MyBible — <b>Export into commentaries module</b>, ואז כאן <b>«ייבוא הערות (SQLite)»</b>. השינויים נשלחים לגיטהב אוטומטית (אחרי הגדרת טוקן ב־<b>«הגדרות גיטהב»</b>).</li>
+    <li>ליד כל מילה — <b>«כל המופעים»</b>: שולף מהמודול את כל הפסוקים עם אותו מספר סטרונג.</li>
+  </ol>
+</div>
+
+<main id="list" aria-live="polite"></main>
+
+<footer>
+  <span>גיבוי:</span>
+  <button class="btn ghost" id="btnExport">ייצוא מילון (JSON)</button>
+  <button class="btn ghost" id="btnImport">שחזור מגיבוי</button>
+  <input type="file" id="fileImport" accept=".json" class="hidden">
+  <button class="btn ghost" id="btnForgetModule">ניקוי מודול שמור</button>
+  <button class="btn ghost" id="btnSync">סנכרון עכשיו</button>
+  <button class="btn ghost" id="btnGh">הגדרות גיטהב</button>
+  <button class="btn ghost" id="btnUpdateApp">עדכון האפליקציה</button>
+  <span style="margin-inline-start:auto">אוֹצַר מִלִּים · נבנה עבור לימוד אישי</span>
+</footer>
+
+</div>
+<dialog id="ghDlg">
+  <form method="dialog" onsubmit="return false">
+    <h3>חיבור לגיטהב</h3>
+    <label>משתמש (owner)<input id="ghOwner" dir="ltr" autocomplete="off"></label>
+    <label>מאגר (repo)<input id="ghRepo" dir="ltr" autocomplete="off"></label>
+    <label>ענף (branch)<input id="ghBranch" dir="ltr" autocomplete="off" placeholder="main"></label>
+    <label>טוקן (Fine-grained, הרשאת Contents: Read and write למאגר הזה בלבד)<input id="ghToken" type="password" dir="ltr" autocomplete="off"></label>
+    <p class="hint">הטוקן נשמר רק במכשיר הזה ולא נשלח לשום מקום חוץ מ־api.github.com.</p>
+    <div class="row"><button class="btn rub" id="ghSave" type="button">שמירה וסנכרון</button><button class="btn ghost" id="ghCancel" type="button">ביטול</button></div>
+  </form>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

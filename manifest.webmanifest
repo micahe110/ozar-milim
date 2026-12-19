@@ -1,0 +1,16 @@
+{
+  "name": "אוצר מילים",
+  "short_name": "אוצר מילים",
+  "description": "מילון אישי מתוך הערות MyBible, מקושר לפי מספרי סטרונג",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F1EADA",
+  "theme_color": "#8C2E1B",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
