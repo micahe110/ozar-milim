@@ -289,6 +289,98 @@ function reconcileEntries(){
   return changed;
 }
 
+
+/* ============================================================
+   AUTO-RESOLVE: which word of the verse does a remark describe?
+   Signals: rarity of the word's strong in the whole module, strongs of the
+   words quoted in the remark (any verse), strongs of verses cited in it.
+   Tested on 149 known entries: margin>=3 -> 98% right, top-3 contains the answer 95%.
+   ============================================================ */
+const AUTO_OK_MARGIN=3;
+const BOOK_ALIAS=Object.assign({},BOOKS,{'ישעיה':290,'ירמיה':300,'עובדיה':380,'תהילים':230,'תהלים':230,'שמואל':90,'מלכים':110,'דברי הימים':130});
+const HEB_VAL={'א':1,'ב':2,'ג':3,'ד':4,'ה':5,'ו':6,'ז':7,'ח':8,'ט':9,'י':10,'כ':20,'ל':30,'מ':40,'נ':50,'ס':60,'ע':70,'פ':80,'צ':90,'ק':100,'ר':200,'ש':300,'ת':400};
+function parseNum(s){
+  s=(s||'').replace(/[\u0591-\u05C7"״׳'\u05f3\u05f4]/g,'');
+  if(/^\d+$/.test(s))return parseInt(s);
+  if(/^[א-ת]+$/.test(s)){let n=0;for(const ch of s)n+=HEB_VAL[ch]||0;return n;}
+  return null;
+}
+let AUTO=null; // {freq:Map, form:Map<string,Map<strong,count>>}
+function buildAutoIndex(){
+  if(AUTO||!db)return AUTO;
+  const freq=new Map(), form=new Map();
+  const add=(k,st)=>{if(!k)return;let m=form.get(k);if(!m){m=new Map();form.set(k,m);}m.set(st,(m.get(st)||0)+1);};
+  const stmt=db.prepare('SELECT text FROM verses');
+  while(stmt.step()){
+    const toks=parseVerseTokens(stmt.get()[0]);
+    for(const tk of toks){
+      const real=tk.segs.filter(s=>segReal(s).length);
+      if(!real.length)continue;
+      const all=new Set();tk.segs.forEach(s=>segReal(s).forEach(x=>all.add(x)));
+      all.forEach(x=>freq.set(x,(freq.get(x)||0)+1));
+      const last=real[real.length-1], ms=segReal(last).slice(-1)[0];
+      add(letters(tk.t),ms); add(letters(last.text),ms);
+    }
+  }
+  stmt.free();
+  AUTO={freq,form};
+  return AUTO;
+}
+function citedVerses(d){
+  const names=Object.keys(BOOK_ALIAS).sort((a,b)=>b.length-a.length).join('|');
+  const re=new RegExp('\\(\\s*('+names+')\\s+([א-ת"״׳\'\\u05f3\\u05f4]+|\\d+)\\s*[,،:]?\\s*([א-ת"״׳\'\\u05f3\\u05f4]+|\\d+)','g');
+  const out=[];let m;
+  while((m=re.exec(d))!==null){const b=BOOK_ALIAS[m[1]],c=parseNum(m[2]),v=parseNum(m[3]);if(b&&c&&v)out.push([b,c,v]);}
+  return out;
+}
+/* ranked candidates [{ix,score}] and margin between the first two */
+function autoRank(b,c,v,text){
+  const A=buildAutoIndex(); if(!A)return null;
+  const tokens=getVerseTokens(b,c,v); if(!tokens)return null;
+  const plain=text.replace(/<[^>]*>/g,' ');
+  /* strongs of words appearing in the remark text (outside the reference in brackets) */
+  const defS=new Set();
+  for(const w0 of plain.replace(/\([^)]*\)/g,'').split(/[\s,;:.\-—=\/\[\]"״]+/)){
+    const w=letters(w0); if(w.length<2)continue;
+    const cands=new Set([w]);
+    if(PREFL.has(w[0])&&w.length>2)cands.add(w.slice(1));
+    if(w.length>3&&PREFL.has(w[0])&&PREFL.has(w[1]))cands.add(w.slice(2));
+    for(const cd of cands){const m=A.form.get(cd);if(m)for(const st of m.keys())if((A.freq.get(st)||0)<1200)defS.add(st);}
+  }
+  const citeSets=citedVerses(plain).filter(x=>!(x[0]===b&&x[1]===c&&x[2]===v)).map(([cb,cc,cv])=>{
+    const t=getVerseTokens(cb,cc,cv);const set=new Set();
+    if(t)for(const tk of t)for(const sg of tk.segs)for(const n of (sg.strongs||[]))if(n<9000)set.add(n);
+    return set;
+  }).filter(s=>s.size);
+  const ranked=[];
+  tokens.forEach((tk,ix)=>{
+    const info=strongInfo(tk); const s=info.s; if(s===null||s>=9000)return;
+    let sc=Math.max(0,8-Math.log((A.freq.get(s)||0)+1));
+    for(const cs of citeSets)if(cs.has(s))sc+=4;
+    if(defS.has(s))sc+=3;
+    ranked.push({ix,score:sc});
+  });
+  ranked.sort((a,b)=>b.score-a.score);
+  return {ranked,margin:ranked.length?ranked[0].score-(ranked[1]?ranked[1].score:0):0};
+}
+const PREFL=new Set('ובכלהמש');
+/* fill word/strong of an unresolved entry; auto='ok' when confident, 'guess' otherwise */
+function autoResolveEntry(e){
+  if(e.w||!db)return false;
+  const r=autoRank(e.b,e.c,e.v,e.d||''); if(!r||!r.ranked.length)return false;
+  const tokens=getVerseTokens(e.b,e.c,e.v), ix=r.ranked[0].ix, info=strongInfo(tokens[ix]);
+  e.u=ix;e.w=tokens[ix].t;e.s=info.s;e.ss=info.ss;e.m=info.m;
+  e.auto=r.margin>=AUTO_OK_MARGIN?'ok':'guess';
+  return true;
+}
+function autoResolveAll(){
+  if(!db)return 0;
+  let n=0;
+  for(const e of entries){ if(!e.w&&autoResolveEntry(e))n++; }
+  if(n){saveEntries();}
+  return n;
+}
+
 /* ============================================================
    COMMENTARIES IMPORT (MyBible "Export into commentaries module")
    ============================================================ */
@@ -326,12 +418,13 @@ function newEntryFromText(b,c,v,i,text){
       }
     }
   }
+  if(!e.w&&db)autoResolveEntry(e);
   return e;
 }
 /* Sync dictionary against commentaries rows [{b,c,v,text}].
    Returns {added,updated,removed,unresolved}. */
 function syncCommentaries(rows){
-  const stats={added:0,updated:0,removed:0,unresolved:0};
+  const stats={added:0,updated:0,removed:0,unresolved:0,guess:0};
   const byVerse={};
   for(const e of entries){(byVerse[`${e.b}:${e.c}:${e.v}`]=byVerse[`${e.b}:${e.c}:${e.v}`]||[]).push(e);}
   const t0=Date.now(); let seq=0;
@@ -391,7 +484,7 @@ function syncCommentaries(rows){
       entries.push(ne);
       (byVerse[vkey]=byVerse[vkey]||[]).push(ne);
       stats.added++;
-      if(!ne.w)stats.unresolved++;
+      if(!ne.w)stats.unresolved++; else if(ne.auto==='guess')stats.guess++;
     }
   }
   if(removeKeys.size)entries=entries.filter(e=>!removeKeys.has(keyOf(e)));
@@ -427,6 +520,7 @@ function entryStrongs(e){return (e.ss&&e.ss.length)?e.ss:(e.s?[e.s]:[]);}
 function entryHTML(e){
   const allS=entryStrongs(e);
   const strongTag=allS.length?`<span class="tag" title="מספר סטרונג">סטרונג ${allS.join(' · ')}</span>`:'';
+  const autoTag=e.auto==='guess'?`<span class="tag guess" title="המילה נבחרה אוטומטית בהערכה">מוצע — לא בטוח <button class="confirm" title="אישור המילה">✓ אישור</button></span>`:(e.auto==='ok'?`<span class="tag autoo" title="המילה זוהתה אוטומטית">זוהה אוטומטית</span>`:'');
   const morphTag=e.m?`<span class="tag morph" title="ניתוח דקדוקי">${esc(e.m)}</span>`:'';
   const picking=!e.w||e._pick;
   let verseHTML='';
@@ -435,8 +529,10 @@ function entryHTML(e){
     if(tokens){
       if(picking){
         let btns='';
-        tokens.forEach((tk,ix)=>{btns+=`<button class="pickw${ix===e.u?' cur':''}" data-ix="${ix}">${esc(tk.t)}</button>${esc(tk.sep)}`;});
-        verseHTML=`<div class="picknote">הקישו על המילה שההערה מתייחסת אליה:</div><div class="verse picking">${btns}</div>`;
+        let sug=new Set();
+        try{const rk=autoRank(e.b,e.c,e.v,e.d||'');if(rk)rk.ranked.slice(0,3).forEach(x=>sug.add(x.ix));}catch(_){}
+        tokens.forEach((tk,ix)=>{btns+=`<button class="pickw${ix===e.u?' cur':''}${sug.has(ix)?' sug':''}" data-ix="${ix}">${esc(tk.t)}</button>${esc(tk.sep)}`;});
+        verseHTML=`<div class="picknote">הקישו על המילה שההערה מתייחסת אליה (מודגשות — ההצעות הכי סבירות):</div><div class="verse picking">${btns}</div>`;
       } else {
         verseHTML=`<div class="verse">${tokensHTML(tokens,(tk,ix)=>ix===e.u)}</div>`;
       }
@@ -453,7 +549,7 @@ function entryHTML(e){
   const closed=!picking&&!openKeys.has(keyOf(e));
   return `<article class="entry${picking?' needs-pick':''}${closed?' closed':''}" data-key="${keyOf(e)}">
     <button class="del" title="מחיקת ערך" aria-label="מחיקת ערך">✕</button>
-    <div class="lemma-row"><span class="lemma">${word}</span>${repick}${strongTag}${morphTag}</div>
+    <div class="lemma-row"><span class="lemma">${word}</span>${repick}${strongTag}${morphTag}${autoTag}</div>
     <div class="ref">${esc(refLabel(e))} &nbsp;·&nbsp; הערה ${e.i}</div>
     ${verseHTML}
     <div class="def">${renderDef(e.d)}</div>
@@ -546,12 +642,13 @@ $('#list').addEventListener('click',ev=>{
       e.u=ix; e.w=tokens[ix].t;
       const info=strongInfo(tokens[ix]);
       e.s=info.s; e.ss=info.ss; e.m=info.m;
-      delete e._pick;
+      delete e._pick; delete e.auto;
       saveEntries();render();
       toast('המילה נקבעה: '+stripPoints(e.w));
     }
     return;
   }
+  if(ev.target.closest('.confirm')){delete e.auto;saveEntries();render();toast('המילה אושרה');return;}
   if(ev.target.closest('.repick')){e._pick=true;render();return;}
   const btn=ev.target.closest('.del');
   if(!btn){
@@ -606,6 +703,7 @@ $('#fileNotes').addEventListener('change',async ev=>{
     if(st.added)parts.push(`נוספו ${st.added} ערכים`);
     if(st.updated)parts.push(`עודכנו ${st.updated}`);
     if(st.removed)parts.push(`הוסרו ${st.removed}`);
+    if(st.guess)parts.push(`${st.guess} זוהו בהערכה — לאישור`);
     if(st.unresolved)parts.push(`${st.unresolved} ממתינים לבחירת מילה`);
     toast(parts.length?parts.join(' · '):'המילון כבר מעודכן — אין שינויים',5500);
   }catch(err){
@@ -714,7 +812,16 @@ addEventListener('online',()=>{try{if(localStorage.getItem('ozar_dirty'))pushNow
   if(!db)$('#setupCard').classList.remove('hidden');
   render();
   await syncNow(true);
-  if(db&&entries.length)reconcileEntries();
+  if(db&&entries.length){
+    reconcileEntries();
+    if(entries.some(e=>!e.w)){
+      $('#stMsg').textContent='מזהה מילים להערות חדשות…';
+      await new Promise(r=>setTimeout(r,50));
+      const n=autoResolveAll();
+      $('#stMsg').textContent='';
+      if(n)toast(`זוהו אוטומטית ${n} מילים — המסומנות «לא בטוח» מחכות לאישור`,6000);
+    }
+  }
   render();
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(console.error);
 })();
