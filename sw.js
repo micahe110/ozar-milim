@@ -1,5 +1,5 @@
 /* Offline shell. Bump VERSION when the app files change. */
-const VERSION='ozar-v2';
+const VERSION='ozar-v3';
 const SHELL=['./','index.html','app.js','sql-wasm.js','sql-wasm.wasm','manifest.webmanifest','icon-192.png','icon-512.png','data/module.SQLite3.gz'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(VERSION).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()));

@@ -93,7 +93,15 @@ function ghCfg(){
     if(mm){c.owner=c.owner||mm[1];c.repo=c.repo||(location.pathname.split('/')[1]||'');}
   }
   c.branch=c.branch||'main';
+  c.token=(c.token||'').replace(/[^\x21-\x7E]/g,'');   // strip spaces / hidden RTL marks picked up when copying
   return c;
+}
+function ghErr(e){
+  const c=e.status;
+  if(c===401)return 'הטוקן נדחה (401): לא תקין, פג תוקף או הועתק חלקית — צרו טוקן חדש והדביקו אותו במלואו (מתחיל ב־github_pat_)';
+  if(c===404)return 'המאגר לא נמצא או שלטוקן אין גישה אליו (404) — ב־Repository access בחרו את '+ghCfg().repo;
+  if(c===403)return 'אין הרשאה (403) — ודאו ש־Contents הוא Read and write';
+  return 'אין גישה לגיטהב ('+(c||'רשת')+')';
 }
 function ghReady(){const c=ghCfg();return !!(c.owner&&c.repo&&c.token);}
 function ghStatus(html,warn){const el=$('#stGh');if(el)el.innerHTML=warn?`<span class="warn">${html}</span>`:html;}
@@ -138,7 +146,7 @@ async function pushNow(){
     ghStatus('גיטהב: <b>מעודכן ✓</b> '+new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){
     console.error(e);
-    ghStatus('שגיאת גיטהב ('+(e.status||'רשת')+') — השינויים שמורים במכשיר ויישלחו בהזדמנות הבאה',true);
+    ghStatus(ghErr(e)+' — השינויים שמורים במכשיר ויישלחו בהזדמנות הבאה',true);
     try{localStorage.setItem('ozar_dirty','1');}catch(_){}
     pushing=false;return;
   }
@@ -157,7 +165,7 @@ async function syncNow(quiet){
   try{ghStatus('בודק עדכונים בגיטהב…');remote=await fetchRemote();}
   catch(e){
     console.error(e);
-    ghStatus(navigator.onLine?('אין גישה לגיטהב ('+(e.status||'רשת')+') — עובד מהמכשיר'):'לא מחובר — עובד מהמכשיר',true);
+    ghStatus(navigator.onLine?(ghErr(e)+' — עובד מהמכשיר'):'לא מחובר — עובד מהמכשיר',true);
     return false;
   }
   remoteSha=remote.sha;
@@ -782,9 +790,11 @@ function openGhDialog(){
   $('#ghDlg').showModal();
 }
 $('#btnGh').onclick=openGhDialog;
+$('#ghShow').onclick=()=>{const i=$('#ghToken');i.type=i.type==='password'?'text':'password';$('#ghShow').textContent=i.type==='password'?'הצג טוקן':'הסתר טוקן';};
 $('#ghCancel').onclick=()=>$('#ghDlg').close();
 $('#ghSave').onclick=async()=>{
-  const c={owner:$('#ghOwner').value.trim(),repo:$('#ghRepo').value.trim(),branch:$('#ghBranch').value.trim()||'main',token:$('#ghToken').value.trim()};
+  const c={owner:$('#ghOwner').value.trim(),repo:$('#ghRepo').value.trim(),branch:$('#ghBranch').value.trim()||'main',token:$('#ghToken').value.replace(/[^\x21-\x7E]/g,'')};
+  if(c.token&&!/^(github_pat_|ghp_|gho_|ghu_|ghs_)/.test(c.token))toast('שימו לב: הטוקן אמור להתחיל ב־github_pat_ — ייתכן שהודבק משהו אחר',6000);
   try{localStorage.setItem(LS_GH,JSON.stringify(c));}catch(e){}
   $('#ghDlg').close();
   remoteSha=null;
